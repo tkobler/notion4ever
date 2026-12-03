@@ -109,7 +109,7 @@ def root_page_title(raw_notion: dict) -> str:
     headers = structuring.parse_headers(raw_notion)
     return headers[list(raw_notion.keys())[0]]["title"]
 
-def export_several_pages(page_ids: list, config: dict, notion: Client):
+def export_pages(page_ids: list, config: dict, notion: Client):
     """Exports each page as its own site in <output_dir>/<root page title>/."""
     base_output_dir = Path(config["output_dir"])
     base_site_url = config["site_url"]
@@ -165,7 +165,7 @@ def main():
         type=str, nargs='+',
         help=("Page ID(s) or URL(s) of the target page(s), separated by spaces "
               "or commas. With several pages, each one is exported to "
-              "<output_dir>/<page title>/."),
+              "<output_dir>/<page title>/ (always the case with -bl True)."),
         default=os.environ.get("NOTION_PAGE_ID"))
     parser.add_argument('--output_dir', '-od',
         type=str, default="./_site",
@@ -212,7 +212,10 @@ def main():
     if not page_ids:
         parser.error("no page ID given: use -p or set NOTION_PAGE_ID.")
 
-    if len(page_ids) == 1:
+    # Local builds always get one folder per page, even for a single page.
+    one_folder_per_page = len(page_ids) > 1 or config["build_locally"]
+
+    if not one_folder_per_page:
         config["notion_page_id"] = page_ids[0]
         if config["remove_before"]:
             if Path(config["output_dir"]).exists():
@@ -222,11 +225,12 @@ def main():
     notion = Client(auth=config["notion_token"])
     logging.info("🤖 Notion authentification completed successfully.")
 
-    if len(page_ids) > 1:
-        export_several_pages(page_ids, config, notion)
+    if one_folder_per_page:
+        export_pages(page_ids, config, notion)
         return
 
-    # Single page: same behaviour and file names as before.
+    # Single page built for a server (site_url): exported at the root of
+    # output_dir, as before, so existing deployments keep their URLs.
     raw_notion = download_raw_notion(config["notion_page_id"], notion,
                                      "./notion_content.json")
     build_site(raw_notion, config, "./notion_structured.json")

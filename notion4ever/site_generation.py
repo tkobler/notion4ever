@@ -7,6 +7,7 @@ import logging
 import dateutil.parser as dt_parser
 from urllib.parse import urljoin
 import json
+import os
 # pip install mdx_truly_sane_lists
 # required pip install markdown-captions, pip install markdown-checklist
 # pip install pymdown-extensions
@@ -24,6 +25,16 @@ def verify_templates(config: dict):
     else: 
         logging.critical("🤖 Templates directory is not found or empty.")
 
+def make_paths_relative(text: str, file_dir, config: dict) -> str:
+    """For local builds, turns the absolute paths of the output folder into
+    paths relative to file_dir, so the site still works once moved."""
+    if not config["build_locally"]:
+        return text
+    root = Path(config["output_dir"]).resolve()
+    rel = os.path.relpath(root, Path(file_dir).resolve())
+    prefix = "" if rel == "." else Path(rel).as_posix() + "/"
+    return text.replace(str(root) + "/", prefix)
+
 def generate_css(config: dict):
     """Generates css file (compiling sass files in the output_dir folder)."""
     sass.compile(dirname=(config["sass_dir"], Path(config["output_dir"]) / 'css'))
@@ -35,7 +46,7 @@ def generate_404(structured_notion: dict, config: dict):
         jinja_loader = jinja2.FileSystemLoader(config["templates_dir"])
         jtml = jinja2.Environment(loader=jinja_loader).from_string(tml)
         html_page = jtml.render(content='', site=structured_notion)
-        f.write(html_page)
+        f.write(make_paths_relative(html_page, config["output_dir"], config))
 
 def generate_archive(structured_notion: dict, config: dict):
     """Generates archive page."""
@@ -53,7 +64,7 @@ def generate_archive(structured_notion: dict, config: dict):
         jinja_loader = jinja2.FileSystemLoader(config["templates_dir"])
         jtemplate = jinja2.Environment(loader=jinja_loader).from_string(tml)
         html_page = jtemplate.render(content='', site=structured_notion)
-        f.write(html_page)
+        f.write(make_paths_relative(html_page, config["output_dir"], config))
 
 def str_to_dt(structured_notion: dict):
     for page_id, page in structured_notion["pages"].items():
@@ -76,7 +87,8 @@ def generate_page(page_id: str, structured_notion: dict, config: dict):
 
     logging.debug(f"🤖 MD {Path(local_file_location) / md_filename}; HTML {Path(local_file_location) / html_filename}")
 
-    (config["output_dir"] / Path(local_file_location)).mkdir(parents=True, exist_ok=True)
+    page_dir = Path(config["output_dir"]) / local_file_location
+    page_dir.mkdir(parents=True, exist_ok=True)
     with open((config["output_dir"] / Path(local_file_location) / md_filename).resolve(), 'w+', encoding='utf-8') as f:
         metadata = ("---\n"
                     f"title: {page['title']}\n"
@@ -91,7 +103,7 @@ def generate_page(page_id: str, structured_notion: dict, config: dict):
         md_content = page['md_content']
         md_content = metadata + md_content
 
-        f.write(md_content)
+        f.write(make_paths_relative(md_content, page_dir, config))
 
     html_content = markdown.markdown(md_content, extensions=["meta", 
                                                             "tables", 
@@ -116,7 +128,7 @@ def generate_page(page_id: str, structured_notion: dict, config: dict):
         jinja_loader = jinja2.FileSystemLoader(config["templates_dir"])
         jtemplate = jinja2.Environment(loader=jinja_loader).from_string(tml)
         html_page = jtemplate.render(content=html_content, page=page, site=structured_notion)
-        f.write(html_page)
+        f.write(make_paths_relative(html_page, page_dir, config))
 
 def generate_pages(structured_notion: dict, config: dict):
     for page_id, page in structured_notion["pages"].items():

@@ -49,14 +49,14 @@ export NOTION_TOKEN=ntn_xxx
 python -m notion4ever -p NOTION_PAGE_ID -bl True
 ```
 
-The site is generated in `./_site`; open the root page's `.html` file in your browser.
+The site is generated in `./_site/<Page_title>/`; open the root page's `.html` file in your browser. All links are relative, so the folder can be moved or copied anywhere.
 
 ### Exporting several pages at once
 Pass several page IDs (or full Notion page URLs) to `-p`, separated by spaces or commas:
 ```bash
 poetry run python -m notion4ever -bl True -p 12e3d1659a444678b4e2b6a989a3c625 00ef4311866942fd8efd351cc976959c
 ```
-Each page is exported as its own site in `./_site/<Page_title>/` (a `_2` suffix is added if two pages have the same title). If one page fails, the others are still exported and the failed IDs are listed at the end. `-rb True` then only removes each page's own folder. With a single ID, the behaviour is unchanged.
+Each page is exported as its own site in `./_site/<Page_title>/` (a `_2` suffix is added if two pages have the same title). If one page fails, the others are still exported and the failed IDs are listed at the end. `-rb True` then only removes each page's own folder. With `-bl True` this also applies to a single page; without it (site built for a server with `--site_url`), a single page is still generated at the root of `./_site`.
 
 Downloaded content is cached per page in `notion_content_<page_id>.json` (and `notion_content.json` for a single page). Delete the cache file to re-download a page from Notion.
 The token can also be passed with `-n`, and the page ID can be set with the `NOTION_PAGE_ID` environment variable.
