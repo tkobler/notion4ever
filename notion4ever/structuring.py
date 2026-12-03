@@ -54,6 +54,46 @@ def recursive_search(key, dictionary):
                     for result in recursive_search(key, d):
                         yield result
 
+def map_blocks_to_pages(raw_notion: dict) -> dict:
+    """Maps the id of every block found in the exported pages to the id of
+    the page that contains it (blocks may be nested in "children")."""
+    block_to_page = {}
+    for page_id, page in raw_notion.items():
+        stack = list(page.get("blocks", []))
+        while stack:
+            block = stack.pop()
+            if not isinstance(block, dict):
+                continue
+            if "id" in block:
+                block_to_page.setdefault(block["id"], page_id)
+            stack.extend(block.get("children", []))
+    return block_to_page
+
+def resolve_parent_id(page_id: str, page: dict, block_to_page: dict):
+    """Returns the id of the page/database containing 'page', or None if it
+    sits at the top of the workspace or its parent cannot be determined."""
+    parent = page["parent"]
+    parent_type = parent.get("type")
+    if parent_type == "workspace" or "workspace" in parent:
+        return None
+    if parent_type in ("page_id", "database_id"):
+        return parent.get(parent_type)
+    if parent_type == "data_source_id":
+        # Newer API versions: database entries point to a data source.
+        return parent.get("database_id")
+    if parent_type == "block_id":
+        # Page nested in a block (column, toggle, synced block...):
+        # its parent is the page that contains that block.
+        parent_id = (block_to_page or {}).get(parent.get("block_id"))
+        if parent_id is None or parent_id == page_id:
+            logging.warning(f"🤖 Cannot find the page containing block "
+                            f"{parent.get('block_id')} (parent of {page_id}).")
+            return None
+        return parent_id
+    logging.warning(f"🤖 Unsupported parent type {parent_type!r} for "
+                    f"{page_id}.")
+    return None
+
 def parse_headers(raw_notion: dict) -> dict:
     """Parses raw notion dict and returns dict with keys equal to each page_id,
         with values of dicts with the following fields:
@@ -123,13 +163,15 @@ def parse_headers(raw_notion: dict) -> dict:
         }
     """
     notion_pages = {}
+    root_id = next(iter(raw_notion), None)
+    block_to_page = None
     for page_id, page in raw_notion.items():
-        notion_pages[page_id] = {}
+        notion_pages.setdefault(page_id, {})
         notion_pages[page_id]["files"] = []
 
         # Page type. Could be "page", "database" or "db_entry"
         notion_pages[page_id]["type"] = page["object"]
-        if page["parent"]["type"] in ["database_id"]:
+        if page["parent"].get("type") in ["database_id", "data_source_id"]:
             notion_pages[page_id]["type"] = "db_entry"
 
         # Title
@@ -170,22 +212,29 @@ def parse_headers(raw_notion: dict) -> dict:
                             page["properties"]["Date"]["date"]["end"]
 
         # Parent
-        if "workspace" in page["parent"].keys():
-            parent_id = None
-            notion_pages[page_id]["parent"] = parent_id
-        elif notion_pages[page_id]["type"] in ["page", "database"]:
-            parent_id = page["parent"]["page_id"]
-            notion_pages[page_id]["parent"] = parent_id
-        elif notion_pages[page_id]["type"] == "db_entry":
-            parent_id = page["parent"]["database_id"]
-            notion_pages[page_id]["parent"] = parent_id
+        if block_to_page is None and page["parent"].get("type") == "block_id":
+            block_to_page = map_blocks_to_pages(raw_notion)
+        parent_id = resolve_parent_id(page_id, page, block_to_page)
 
-        # Children
+        if parent_id is not None and parent_id not in raw_notion:
+            # The parent was not exported (the exported root lives inside
+            # another page or database): treat this page as a root.
+            parent_id = None
+        if parent_id is None and page_id != root_id:
+            # Only the exported root may have no parent, otherwise the page
+            # would get no URL. Attach it to the root.
+            logging.warning(f"🤖 Parent of {page_id} is not part of the "
+                            "export; attaching it to the root page.")
+            parent_id = root_id
+        notion_pages[page_id]["parent"] = parent_id
+
+        # Children (the entry may already exist if a child came first)
         if "children" not in notion_pages[page_id].keys():
             notion_pages[page_id]["children"] = []
 
         if parent_id is not None:
-            notion_pages[parent_id]["children"].append(page_id)
+            notion_pages.setdefault(parent_id, {}) \
+                .setdefault("children", []).append(page_id)
 
         # Cover
         if page["cover"] is not None:

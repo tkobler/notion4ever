@@ -59,7 +59,7 @@
           {% endif %}
       </div>
       <div class="description">
-          {{ page['date'].strftime("%d, %b") }} in  <a href="{{site["pages"][page["parent"]]["url"]}}">{{ site["pages"][page["parent"]]["title"] }} </a>
+          {{ page['date'].strftime("%d, %b") }}{% if page["parent"] in site["pages"] %} in  <a href="{{site["pages"][page["parent"]]["url"]}}">{{ site["pages"][page["parent"]]["title"] }} </a>{% endif %}
       </div>
      {% endfor %}
   </div>
